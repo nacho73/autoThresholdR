@@ -1,0 +1,51 @@
+---
+title: "autoThresholdR: optimiza el umbral por negocio (ES/EN)"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{autoThresholdR: optimiza el umbral por negocio (ES/EN)}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(comment = "#>", collapse = TRUE)
+library(autoThresholdR)
+set.seed(1)
+```
+
+## Introducción
+
+Este paquete ayuda a elegir el **umbral de decisión** (probabilidad → sí/no) que **maximiza la ganancia** según tus **costes/beneficios**.
+
+## Ejemplo básico
+
+```{r}
+y <- rbinom(200, 1, 0.35)
+p <- pmin(pmax(y + rnorm(200, 0, 0.9), 0), 1)
+
+res <- opt_threshold(
+  y_true = y, p_hat = p,
+  gain_tp = 100, cost_fp = 20, cost_fn = 120, cost_tn = 0,
+  method = "maximize_profit", lang = "es"
+)
+res$threshold_opt
+res$expected_profit
+res$explanation
+```
+
+## Curva de ganancia
+
+```{r}
+curv <- profit_curve(y, p, costs = list(tp=100, fp=20, fn=120, tn=0))
+head(curv)
+plot_profit_curve(curv, lang = "es")
+```
+
+## Informe de calibración
+
+```{r}
+cal <- calibration_report(y, p, bins = 10, lang = "es")
+head(cal$bins)
+cal$message
+plot_calibration(cal, lang = "es")
+```

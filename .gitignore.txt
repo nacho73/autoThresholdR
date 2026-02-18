@@ -1,0 +1,14 @@
+# Historia de R y datos temporales
+.Rhistory
+.RData
+.Ruserdata
+
+# Paquetes y archivos de compilación
+*-Ex.R
+/*.tar.gz
+/*.Rcheck/
+.Rproj.user/
+
+# Otros archivos comunes
+.DS_Store
+Thumbs.db

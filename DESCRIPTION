@@ -1,0 +1,19 @@
+Package: autoThresholdR
+Type: Package
+Title: Optimal Threshold Selection for Classification with Business Costs (ES/EN)
+Version: 0.1.0
+Authors@R: person("Jose Ignacio", "Gavara", email = "you@example.com", role = c("aut","cre"))
+Description: Select the optimal decision threshold for binary classifiers using business gains/costs or F-measures. 
+  Provides profit curves, calibration reports and expected confusion matrices. All functions support English/Spanish messages.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 3.6.0)
+Imports: stats, utils, ggplot2
+Suggests: testthat (>= 3.0.0), knitr, rmarkdown, pROC
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+LazyData: true
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+URL: https://github.com/youruser/autoThresholdR, https://youruser.github.io/autoThresholdR
+BugReports: https://github.com/youruser/autoThresholdR/issues
