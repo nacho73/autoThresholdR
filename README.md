@@ -6,369 +6,234 @@
 
 ## 🇬🇧 English
 
-`autoThresholdR` is an R package designed to **find the optimal decision threshold** in binary classification problems (yes/no) when your model outputs **probabilities**. 
-Instead of defaulting to an arbitrary `0.5` threshold, this package helps you choose a **justified** threshold based on:
-* **Business value** (real-world costs and benefits).
-* **Classic ML metrics** (F1-score, F-beta, or maximum recall at a minimum precision).
+### Description
+`autoThresholdR` is an R package designed to help you **find the optimal decision threshold** in binary classification problems (yes/no decisions) when your model outputs **probabilities**.
 
-Additionally, it includes a **profit vs. threshold curve** and a mini **calibration report**.
+When you build a Machine Learning model (e.g., to predict if a customer will default), the model gives you a probability (e.g., 85% risk). You need a "threshold" to make a final decision (e.g., "If risk > 30%, block loan"). 
 
-### 1) What is this package for?
-When you train a classification model (fraud detection, default risk, churn, disease diagnosis...), the output is usually a probability:
-* `p_hat = 0.83` → "83% probability of being positive"
-* `p_hat = 0.12` → "12% probability of being positive"
+**Why is the default `0.5` threshold a bad idea?**
+1. Classes might be heavily imbalanced.
+2. Errors have different business costs (Missing a fraudster costs much more than annoying a good customer).
 
-But in the real world, you must make a hard decision:
-* Do I act? (yes/no)
-* Do I call the customer? (yes/no)
-* Do I block the transaction? (yes/no)
+Instead of guessing, this package calculates the exact threshold that **maximizes your business profit** or optimizes a specific statistical metric.
 
-To convert probabilities into actionable decisions, you need a **threshold**:
-* If `p_hat >= threshold` → predict "positive"
-* If `p_hat < threshold` → predict "negative"
+### 1. Basic Concepts
+In binary classification, every prediction falls into one of four buckets:
+* **TP (True Positive):** Predicted positive, and it was positive (Hit).
+* **FP (False Positive):** Predicted positive, but it was negative (False alarm).
+* **FN (False Negative):** Predicted negative, but it was positive (Missed detection).
+* **TN (True Negative):** Predicted negative, and it was negative (Hit).
 
-#### The Problem
-Using `0.5` as the default threshold is usually a bad idea because:
-1. Classes might be heavily imbalanced (very few positives).
-2. Errors do not carry the same cost:
-   * A **False Negative** (failing to detect fraud) can be extremely expensive.
-   * A **False Positive** (blocking a healthy customer) also has a business cost.
-3. In business contexts, the correct approach is to optimize the decision using an economic criterion.
+*Rule of thumb:* If the cost of a False Negative is very high, you need a **lower threshold** to catch more positives.
 
-#### The Solution
-`autoThresholdR` iterates over a grid of possible thresholds (0.01 to 0.99), evaluates the confusion matrix (TP/FP/FN/TN) for each, and selects the optimal threshold based on the criterion you define.
-
-### 2) Why is it useful? (Value Proposition)
-
-**For Business / Clients:**
-* Chooses the threshold that **maximizes expected profit** based on real costs/benefits.
-* Provides a clear explanation: *"We use this threshold because it saves the most money / generates the highest profit."*
-* Generates an easy-to-understand chart for stakeholders: **Profit vs. Threshold**.
-
-**For Data Science / ML:**
-* Avoids arbitrary decisions (like 0.5).
-* Allows threshold optimization by:
-  * **F1-score** (balancing precision and recall).
-  * **F-beta** (prioritizing recall or precision).
-  * **Max recall** while meeting a strict **minimum precision** constraint.
-
-### 3) Basic Concepts
-In binary classification:
-
-* **TP** (True Positive): Predicted positive, and it was positive (Hit).
-* **FP** (False Positive): Predicted positive, but it was negative (False alarm).
-* **FN** (False Negative): Predicted negative, but it was positive (Missed detection).
-* **TN** (True Negative): Predicted negative, and it was negative (Hit).
-
-*Rule of thumb:*
-* If the cost of an **FN** is high, you need a **lower threshold** (detect more positives, even if FP increases).
-* If the cost of an **FP** is high, you need a **higher threshold** (fewer false alarms, even if you miss some positives).
-
-### 4) Installation
-
-**Option A: Install from GitHub**
+### 2. Installation
+Run this in your R console:
 ```r
 install.packages("remotes")
 remotes::install_github("YOURUSERNAME/autoThresholdR")
 library(autoThresholdR)
 ```
 
-**Option B: Install locally (from source)**
-Inside the RStudio project:
+### 3. The Core Function: `opt_threshold()`
+This is the main engine. You feed it your model's predictions and your business costs (or desired metrics), and it returns the best possible threshold.
+
+#### Arguments Dictionary (What goes inside the parentheses)
+* **`y_true`**: The actual reality. A list of 1s and 0s indicating what actually happened (e.g., `1` = defaulted, `0` = paid).
+* **`p_hat`**: The probabilities previously calculated by your ML model (e.g., `0.85`, `0.12`). "p" stands for probability, and "hat" means "estimated".
+* **`method`**: The rule to find the threshold (`"maximize_profit"`, `"maximize_f1"`, `"maximize_fbeta"`, or `"max_recall_at_precision"`).
+* **`gain_tp`** (Gain for True Positive): Money made/saved if you correctly detect a positive case.
+* **`cost_fp`** (Cost of False Positive): Money lost if you trigger a false alarm.
+* **`cost_fn`** (Cost of False Negative): Money lost if you miss a positive case.
+* **`cost_tn`** (Cost of True Negative): Usually `0`.
+
+### 4. Understanding the Output and the `$` Symbol
+When `opt_threshold()` finishes, it returns a "box" full of results. We usually save this box in a variable called **`res`** (short for *result*).
+
+The dollar sign (**`$`**) is the key used in R to open that box and extract a specific piece of information:
+* `res$threshold_opt`: Extracts just the optimal threshold number.
+* `res$expected_profit`: Extracts the maximum money you will make/save.
+* `res$confusion`: Extracts the breakdown of TP/FP/FN/TN.
+
+### 5. Full Business Example (Profit Optimization)
 ```r
-install.packages(c("devtools", "roxygen2", "testthat", "ggplot2"))
-devtools::document()
-devtools::install()
 library(autoThresholdR)
-```
 
-### 5) Usage Example
-This example creates simulated data (so anyone can run it) and calculates the optimal threshold for a business scenario:
-
-```r
-set.seed(1)
-y <- rbinom(200, 1, 0.35)
-p <- pmin(pmax(y + rnorm(200, 0, 0.9), 0), 1)
-
+# We use our function and save the output box in 'res'
 res <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 100,     # Benefit for correctly predicting a positive
-  cost_fp = 20,      # Cost of a false alarm
-  cost_fn = 120,     # Cost of a missed positive
-  cost_tn = 0,
-  method = "maximize_profit",
-  lang = "en"
+  y_true = actual_customers,         
+  p_hat = model_probabilities,       
+  
+  # Business costs
+  gain_tp = 100, cost_fp = 20, cost_fn = 120, cost_tn = 0,
+  
+  method = "maximize_profit",        
+  lang = "en"                        
 )
 
-res$threshold_opt
-res$expected_profit
-res$confusion
-res$metrics_at_opt
-res$explanation
+# We ask R to show us specific items inside 'res'
+print(res$threshold_opt)     # Prints the exact threshold to use
+print(res$expected_profit)   # Prints how much money it generates
 ```
-
-#### How to interpret the result?
-* `threshold_opt`: The recommended threshold. If it's low (e.g., 0.04), it means false negatives are very expensive, so the model must be "aggressive" in detecting positives.
-* `expected_profit`: The expected profit using this threshold based on your inputs.
-* `confusion`: Shows TP/FP/FN/TN for that specific threshold.
-* `metrics_at_opt`: Shows Precision, Recall, and F1 at that threshold.
-
-### 6) Profit Curve (For decision making and presentations)
-The curve shows how expected profit changes as you vary the decision threshold.
-
-
+**Profit Curve:** You can plot how the profit changes depending on the threshold.
 ```r
 plot_profit_curve(res$curve, lang = "en")
 ```
-* **X-axis:** Threshold
-* **Y-axis:** Expected Profit
-* The peak of the curve corresponds to the optimal threshold.
 
-### 7) Other Optimization Methods (Metrics)
+### 6. Other Optimization Methods (Statistical Metrics)
 
-**A) Maximize F1**
+**A) Maximize F1-Score**
+Used when costs are unknown and you want a perfect technical balance. F1 is the **harmonic mean** between Precision and Recall.
+* *Precision:* Out of all predicted positives, how many were real?
+* *Recall:* Out of all real positives, how many did I find?
+* **Formula:** `F1 = 2 * (Precision * Recall) / (Precision + Recall)`
 ```r
-res_f1 <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "maximize_f1",
-  lang = "en"
-)
+res_f1 <- opt_threshold(y_true, p_hat, method = "maximize_f1", lang = "en")
 ```
-*F1 is the harmonic mean of Precision and Recall.*
 
-**B) Maximize F-beta (beta > 1 prioritizes recall)**
+**B) Maximize F-beta Score**
+A generalized version of F1 that allows you to prioritize Recall or Precision using a `beta` multiplier.
+* *β = 1* → Same as F1 (balance).
+* *β > 1* → Prioritizes RECALL (e.g., `beta = 2`).
+* *β < 1* → Prioritizes PRECISION (e.g., `beta = 0.5`).
 ```r
-res_f2 <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "maximize_fbeta",
-  beta = 2,
-  lang = "en"
-)
+res_fbeta <- opt_threshold(y_true, p_hat, method = "maximize_fbeta", beta = 2, lang = "en")
 ```
-* *β = 1* → F1 (balance)
-* *β > 1* → Prioritizes RECALL
-* *β < 1* → Prioritizes PRECISION
 
 **C) Maximum Recall at Minimum Precision**
-Example: *"I want to detect as many positives as possible, but precision cannot drop below 90%."*
+Example: *"I want to catch as many positives as possible, but my precision cannot drop below 90%."*
 ```r
-res_rp <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "max_recall_at_precision",
-  min_precision = 0.90,
-  lang = "en"
-)
+res_rp <- opt_threshold(y_true, p_hat, method = "max_recall_at_precision", min_precision = 0.90, lang = "en")
 ```
 
-**Methods Summary**
+#### Methods Summary
 | Method | When to use it |
 |---|---|
-| `maximize_profit` | When you know real-world business costs. |
-| `maximize_f1` | When costs are unknown and you want balanced metrics. |
-| `maximize_fbeta` | When you explicitly prefer recall or precision. |
-| `max_recall_at_precision` | When there are regulatory or strict commercial constraints. |
+| `maximize_profit` | When you know real-world business costs/benefits. |
+| `maximize_f1` | When costs are unknown and you want a balanced metric. |
+| `maximize_fbeta` | When you explicitly need to lean towards recall or precision. |
+| `max_recall_at_precision` | When there are strict regulatory or commercial constraints. |
 
-### 8) Calibration Report (Quick Check)
+### 7. Calibration Report
 If a model is well-calibrated, the average predicted probability should match the actual event frequency.
-
-
 ```r
-cal <- calibration_report(y, p, bins = 10, lang = "en")
-cal$message
-cal$bins
+cal <- calibration_report(y_true, p_hat, bins = 10, lang = "en")
 plot_calibration(cal, lang = "en")
 ```
-
-### 9) Recommended Workflow in a Real Project
-1. Train any model that outputs probabilities (`p_hat`).
-2. Use a **Validation set** (not the train set) to search for the threshold.
-3. Define real business costs/benefits with stakeholders.
-4. Calculate `opt_threshold()` and document the chosen threshold.
-5. Apply that exact threshold to the **Test set** and in Production.
 
 ---
 
 ## 🇪🇸 Español
 
-`autoThresholdR` es un paquete en R para **elegir el umbral de decisión óptimo** en problemas de clasificación binaria (sí/no) cuando tu modelo devuelve **probabilidades**.  
-En vez de usar el típico umbral `0.5` "porque sí", este paquete te ayuda a elegir un umbral **justificado**:
-* Por **valor de negocio** (costes/beneficios reales).
-* Por métricas clásicas (F1 / F-beta / recall con precisión mínima).
+### Descripción
+`autoThresholdR` es un paquete de R diseñado para ayudarte a **encontrar el umbral de decisión óptimo** en problemas de clasificación binaria (decisiones de sí/no) cuando tu modelo devuelve **probabilidades**.
 
-Además, incluye una **curva de ganancia vs. umbral** y un mini **informe de calibración**.
+Cuando creas un modelo de Machine Learning (ej: predecir si un cliente será moroso), el modelo te da una probabilidad (ej: 85% de riesgo). Necesitas un "umbral" para tomar la decisión final (ej: "Si el riesgo es > 30%, denegar el crédito").
 
-### 1) ¿Para qué sirve este paquete?
-Cuando entrenas un modelo de clasificación (fraude, impago, churn, enfermedad…), lo habitual es obtener una probabilidad:
-* `p_hat = 0.83` → "83% de probabilidad de positivo"
-* `p_hat = 0.12` → "12% de probabilidad de positivo"
+**¿Por qué usar `0.5` por defecto es mala idea?**
+1. Las clases suelen estar desbalanceadas (hay pocos morosos comparados con los buenos clientes).
+2. Los errores no cuestan lo mismo (No detectar a un moroso cuesta mucho más dinero que molestar a un cliente sano).
 
-Pero en la vida real hay que tomar una decisión de negocio:
-* ¿Actúo? (sí/no)
-* ¿Llamo al cliente? (sí/no)
-* ¿Bloqueo la operación? (sí/no)
+En lugar de adivinar, este paquete calcula el umbral exacto que **maximiza tu beneficio económico** u optimiza una métrica estadística concreta.
 
-Para convertir probabilidades en decisiones (sí/no) necesitas un **umbral**:
-* si `p_hat >= umbral` → predigo "positivo"
-* si `p_hat < umbral` → predigo "negativo"
+### 1. Conceptos Básicos
+En clasificación binaria, toda predicción cae en una de estas cuatro cajas:
+* **TP (True Positive):** Predigo positivo y era positivo (Acierto).
+* **FP (False Positive):** Predigo positivo pero era negativo (Falsa alarma).
+* **FN (False Negative):** Predigo negativo pero era positivo (Se me escapa un positivo).
+* **TN (True Negative):** Predigo negativo y era negativo (Acierto).
 
-#### El Problema
-Usar `0.5` como umbral por defecto suele ser mala idea, porque:
-1. Las clases pueden estar muy desbalanceadas (pocos positivos).
-2. Los errores no cuestan lo mismo:
-   * Un **falso negativo** (no detectar fraude) puede costar mucho dinero.
-   * Un **falso positivo** (bloquear a un cliente sano) también tiene coste y fricción.
-3. En negocio, lo correcto es optimizar la decisión con un criterio económico.
+*Regla general:* Si el coste de un Falso Negativo (FN) es muy alto, te conviene un **umbral más bajo** para cazar más positivos, aunque suban las falsas alarmas.
 
-#### La Solución
-`autoThresholdR` prueba un grid de umbrales (0.01…0.99), calcula qué pasa con cada uno (TP/FP/FN/TN) y elige automáticamente el umbral óptimo según el criterio que definas.
-
-### 2) ¿Qué valor aporta? (Por qué es útil)
-
-**Para negocio / cliente:**
-* Permite elegir el umbral que **maximiza la ganancia esperada** según costes y beneficios reales.
-* Da una explicación clara: *"usamos este umbral porque es el que más dinero ahorra / más beneficio genera"*.
-* Genera una gráfica fácil de presentar a directivos: **ganancia vs. umbral**.
-
-**Para Data Science / ML:**
-* Evita tomar decisiones arbitrarias (0.5).
-* Permite optimizar el umbral por:
-  * **F1** (equilibrio precision/recall).
-  * **F-beta** (priorizar recall o precision).
-  * **Máximo recall** cumpliendo una **precisión mínima**.
-
-### 3) Conceptos básicos
-En clasificación binaria:
-* **TP** (True Positive): Predigo positivo y era positivo (acierto).
-* **FP** (False Positive): Predigo positivo pero era negativo (falsa alarma).
-* **FN** (False Negative): Predigo negativo pero era positivo (se me escapa un positivo).
-* **TN** (True Negative): Predigo negativo y era negativo (acierto).
-
-*Regla general:*
-* Si el coste de **FN** es alto, conviene un umbral más bajo (detectas más positivos, aunque suban los FP).
-* Si el coste de **FP** es alto, conviene un umbral más alto (menos falsas alarmas, aunque se te escapen positivos).
-
-### 4) Instalación
-
-**Opción A: Instalar desde GitHub**
+### 2. Instalación
+Ejecuta esto en tu consola de R:
 ```r
 install.packages("remotes")
 remotes::install_github("TUUSUARIO/autoThresholdR")
 library(autoThresholdR)
 ```
 
-**Opción B: Instalar en local (desde el código fuente)**
-Dentro del proyecto del paquete en RStudio:
+### 3. La Función Principal: `opt_threshold()`
+Este es el motor del paquete. Le introduces las predicciones de tu modelo y tus costes de negocio (o métricas deseadas), y te devuelve el mejor umbral posible.
+
+#### Diccionario de Parámetros (Lo que va dentro de los paréntesis)
+* **`y_true`**: La realidad. Una lista de 1s y 0s que indica lo que pasó de verdad (ej: `1` = moroso, `0` = pagó).
+* **`p_hat`**: Las probabilidades calculadas por tu modelo previamente (ej: `0.85`, `0.12`). La "p" significa probabilidad, y "hat" (sombrero) significa "estimado" en estadística.
+* **`method`**: La regla para elegir el umbral (`"maximize_profit"`, `"maximize_f1"`, `"maximize_fbeta"`, o `"max_recall_at_precision"`).
+* **`gain_tp`** (Ganancia de True Positive): Cuánto dinero ganas/ahorras si detectas correctamente un positivo.
+* **`cost_fp`** (Coste de False Positive): Cuánto dinero pierdes si lanzas una falsa alarma.
+* **`cost_fn`** (Coste de False Negative): Cuánto dinero pierdes si se te escapa un positivo.
+* **`cost_tn`** (Coste de True Negative): Normalmente es `0`.
+
+### 4. Entendiendo el Resultado y el Símbolo del Dólar (`$`)
+Cuando `opt_threshold()` termina sus cálculos, devuelve una "caja" llena de resultados. En R, guardamos esa caja en una variable llamada **`res`** (abreviatura de *resultado*).
+
+El símbolo del dólar (**`$`**) es la llave que usamos en R para abrir esa caja y sacar un dato concreto:
+* `res$threshold_opt`: Extrae únicamente el número del umbral óptimo.
+* `res$expected_profit`: Extrae el dinero máximo que vas a ganar/ahorrar.
+* `res$confusion`: Extrae la tabla resumen de TP/FP/FN/TN.
+
+### 5. Ejemplo Completo de Negocio (Maximizar Dinero)
 ```r
-install.packages(c("devtools","roxygen2","testthat","ggplot2"))
-devtools::document()
-devtools::install()
 library(autoThresholdR)
-```
 
-### 5) Ejemplo de uso
-Este ejemplo crea datos simulados (para que cualquiera pueda ejecutarlo) y calcula el umbral óptimo orientado a negocio:
-
-```r
-set.seed(1)
-y <- rbinom(200, 1, 0.35)
-p <- pmin(pmax(y + rnorm(200, 0, 0.9), 0), 1)
-
+# Usamos la función y guardamos la caja de resultados en 'res'
 res <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 100,     # beneficio por acertar un positivo
-  cost_fp = 20,      # coste por falsa alarma
-  cost_fn = 120,     # coste por positivo no detectado
-  cost_tn = 0,
-  method = "maximize_profit",
-  lang = "es"
+  y_true = clientes_reales,          
+  p_hat = probabilidades_modelo,     
+  
+  # Costes de negocio
+  gain_tp = 100, cost_fp = 20, cost_fn = 120, cost_tn = 0,
+  
+  method = "maximize_profit",        
+  lang = "es"                        
 )
 
-res$threshold_opt
-res$expected_profit
-res$confusion
-res$metrics_at_opt
-res$explanation
+# Le pedimos a R que nos enseñe cosas concretas de 'res'
+print(res$threshold_opt)     # Imprime el umbral exacto que debes usar
+print(res$expected_profit)   # Imprime cuánto dinero genera ese umbral
 ```
-
-#### ¿Cómo interpretar el resultado?
-* `threshold_opt`: Es el umbral recomendado. Si sale muy bajo (ej: 0.04), suele ser porque los falsos negativos son muy caros y conviene "ser agresivo" detectando positivos.
-* `expected_profit`: Es la ganancia esperada con ese umbral según tus métricas.
-* `confusion`: Muestra los TP/FP/FN/TN obtenidos para ese umbral exacto.
-* `metrics_at_opt`: Muestra la Precisión, Recall y F1 en ese umbral.
-
-### 6) Curva de ganancia (Para decidir y presentar)
-La curva muestra visualmente cómo cambia la ganancia de negocio al variar el umbral:
-
+**Curva de Beneficio:** Puedes ver cómo cambia tu dinero dependiendo del umbral.
 ```r
 plot_profit_curve(res$curve, lang = "es")
 ```
-* **Eje X:** Umbral
-* **Eje Y:** Ganancia
-* El máximo (pico) de la curva corresponde al umbral óptimo de la función.
 
-### 7) Otros modos de optimización (Métricas)
+### 6. Otros Modos de Optimización (Métricas Estadísticas)
 
-**A) Maximizar F1**
+**A) Maximizar F1-Score**
+Útil cuando no conoces los costes reales y quieres un equilibrio técnico perfecto. F1 es la **media armónica** entre Precision y Recall.
+* *Precision:* De todos los que predije como positivos, ¿cuántos lo eran de verdad?
+* *Recall:* De todos los positivos reales que existían, ¿cuántos logré encontrar?
+* **Fórmula:** `F1 = 2 * (Precision * Recall) / (Precision + Recall)`
 ```r
-res_f1 <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "maximize_f1",
-  lang = "es"
-)
-```
-*F1 es la media armónica que busca el equilibrio perfecto entre Precision y Recall.*
-
-**B) Maximizar F-beta (beta > 1 prioriza recall)**
-```r
-res_f2 <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "maximize_fbeta",
-  beta = 2,
-  lang = "es"
-)
-```
-* *β = 1* → F1 (equilibrio)
-* *β > 1* → Prioriza RECALL
-* *β < 1* → Prioriza PRECISION
-
-**C) Máximo recall con precisión mínima**
-Ejemplo: *"Quiero detectar el máximo número de positivos posibles, pero no quiero que mi precisión caiga por debajo del 90%".*
-```r
-res_rp <- opt_threshold(
-  y_true = y, p_hat = p,
-  gain_tp = 1, cost_fp = 0, cost_fn = 0, cost_tn = 0,
-  method = "max_recall_at_precision",
-  min_precision = 0.90,
-  lang = "es"
-)
+res_f1 <- opt_threshold(y_true, p_hat, method = "maximize_f1", lang = "es")
 ```
 
-**Resumen de métodos**
+**B) Maximizar F-beta Score**
+Una versión generalizada de F1 que te permite priorizar explícitamente el Recall o la Precisión usando el multiplicador `beta`.
+* *β = 1* → Igual que F1 (equilibrio).
+* *β > 1* → Prioriza RECALL (ej: `beta = 2`, útil en medicina o fraude).
+* *β < 1* → Prioriza PRECISION (ej: `beta = 0.5`).
+```r
+res_fbeta <- opt_threshold(y_true, p_hat, method = "maximize_fbeta", beta = 2, lang = "es")
+```
+
+**C) Máximo Recall con Precisión Mínima**
+Ejemplo: *"Quiero detectar el máximo número de positivos posibles, pero no puedo permitirme que mi precisión caiga por debajo del 90%".*
+```r
+res_rp <- opt_threshold(y_true, p_hat, method = "max_recall_at_precision", min_precision = 0.90, lang = "es")
+```
+
+#### Resumen de Métodos
 | Método | Cuándo usarlo |
 |---|---|
-| `maximize_profit` | Cuando conocemos los costes/beneficios reales de negocio. |
-| `maximize_f1` | Cuando no conocemos costes y queremos un equilibrio técnico. |
-| `maximize_fbeta` | Cuando preferimos orientar el modelo a recall o a precision explícitamente. |
-| `max_recall_at_precision` | Cuando hay restricciones normativas, regulatorias o comerciales estrictas. |
+| `maximize_profit` | Cuando conoces los costes/beneficios reales en euros/dólares. |
+| `maximize_f1` | Cuando no hay costes claros y buscas un equilibrio matemático. |
+| `maximize_fbeta` | Cuando el negocio te pide orientar el modelo a recall o a precision. |
+| `max_recall_at_precision` | Cuando tienes restricciones normativas o comerciales estrictas. |
 
-### 8) Informe de calibración (Comprobación rápida)
+### 7. Informe de Calibración
 Si el modelo está bien calibrado, la probabilidad media predicha debería parecerse mucho a la frecuencia real del evento.
-
 ```r
-cal <- calibration_report(y, p, bins = 10, lang = "es")
-cal$message
-cal$bins
+cal <- calibration_report(y_true, p_hat, bins = 10, lang = "es")
 plot_calibration(cal, lang = "es")
 ```
-
-### 9) Recomendación de uso en un proyecto real
-1. Entrenar cualquier modelo que devuelva probabilidades (`p_hat`).
-2. Usar un **conjunto de Validación** (nunca el de Train) para buscar el umbral óptimo.
-3. Definir costes/beneficios reales hablando con el equipo de negocio.
-4. Calcular `opt_threshold()` y documentar el umbral elegido.
-5. Aplicar ese umbral exacto al **conjunto de Test** y al pase a Producción.
